@@ -439,7 +439,14 @@ class OpenCVCamera(Camera):
                 f"{self} frame width={w} or height={h} do not match configured width={self.capture_width} or height={self.capture_height}."
             )
 
-        if c != 3:
+        if c == 4:
+            # BGRA -> BGR. Some backends deliver 4-channel frames: OpenCV's CV_IMAGES
+            # fallback keeps the alpha channel of PNG sources when the FFmpeg videoio
+            # plugin cannot decode them (e.g. the Windows wheels ship no PNG decoder,
+            # and CAP_IMAGES ignores CAP_PROP_CONVERT_RGB), and MSMF/virtual cameras
+            # can emit BGRA directly. Alpha carries no color information; drop it.
+            image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
+        elif c != 3:
             raise RuntimeError(f"{self} frame channels={c} do not match expected 3 channels (RGB/BGR).")
 
         processed_image = image

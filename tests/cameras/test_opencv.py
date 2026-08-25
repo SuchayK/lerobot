@@ -221,6 +221,40 @@ def test_postprocess_invalid_color_mode():
         camera._postprocess_image(np.zeros((120, 160, 3), dtype=np.uint8))
 
 
+def test_postprocess_converts_bgra_frames():
+    """Backends can deliver BGRA frames: OpenCV's CV_IMAGES fallback keeps the alpha channel
+    of PNG sources when the FFmpeg videoio plugin cannot decode them (e.g. the Windows
+    wheels ship no PNG decoder), and MSMF/virtual cameras can emit BGRA directly. Such
+    frames must be converted to the 3 expected channels, not rejected."""
+    config = OpenCVCameraConfig(index_or_path=DEFAULT_PNG_FILE_PATH)
+    camera = OpenCVCamera(config)
+    camera.capture_width, camera.capture_height = 160, 120
+
+    bgra = np.zeros((120, 160, 4), dtype=np.uint8)
+    bgra[..., 0] = 10  # B
+    bgra[..., 1] = 20  # G
+    bgra[..., 2] = 30  # R
+    bgra[..., 3] = 255  # alpha, dropped by the conversion
+
+    camera.color_mode = ColorMode.BGR
+    bgr = camera._postprocess_image(bgra)
+    np.testing.assert_array_equal(bgr, bgra[..., :3])
+
+    camera.color_mode = ColorMode.RGB
+    rgb = camera._postprocess_image(bgra)
+    np.testing.assert_array_equal(rgb, bgra[..., 2::-1])
+
+
+def test_postprocess_rejects_unexpected_channel_counts():
+    """Only BGRA is converted; other channel counts still fail loudly."""
+    config = OpenCVCameraConfig(index_or_path=DEFAULT_PNG_FILE_PATH)
+    camera = OpenCVCamera(config)
+    camera.capture_width, camera.capture_height = 160, 120
+
+    with pytest.raises(RuntimeError, match="channels"):
+        camera._postprocess_image(np.zeros((120, 160, 2), dtype=np.uint8))
+
+
 def test_read_before_connect():
     config = OpenCVCameraConfig(index_or_path=DEFAULT_PNG_FILE_PATH)
 
