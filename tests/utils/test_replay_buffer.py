@@ -644,6 +644,25 @@ def _populate_buffer_for_async_test(capacity: int = 10) -> ReplayBuffer:
     return buffer
 
 
+@pytest.mark.timeout(10)
+def test_async_iterator_raises_when_producer_fails():
+    """A dying prefetch producer must surface its error instead of deadlocking the consumer.
+
+    Before the fix, the consumer blocked forever in `queue.get(block=True)` once the
+    producer thread died (e.g. any exception in `sample()`), silently freezing the
+    training loop; this test then fails via its timeout."""
+    buffer = _populate_buffer_for_async_test()
+
+    def failing_sample(batch_size):
+        raise ValueError("boom")
+
+    buffer.sample = failing_sample
+    iterator = buffer.get_iterator(batch_size=2, async_prefetch=True, queue_size=1)
+
+    with pytest.raises(RuntimeError, match="async prefetch producer failed"):
+        next(iterator)
+
+
 def test_async_iterator_shapes_basic():
     buffer = _populate_buffer_for_async_test()
     batch_size = 2

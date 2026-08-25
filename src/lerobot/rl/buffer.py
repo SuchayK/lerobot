@@ -347,6 +347,7 @@ class ReplayBuffer:
 
         data_queue: queue.Queue = queue.Queue(maxsize=queue_size)
         shutdown_event = threading.Event()
+        producer_error: list[BaseException] = []
 
         def producer() -> None:
             """Continuously put sampled batches into the queue until shutdown."""
@@ -359,21 +360,28 @@ class ReplayBuffer:
                 except queue.Full:
                     # Queue is full – loop again (will re-check shutdown_event)
                     continue
-                except Exception:
-                    # Surface any unexpected error and terminate the producer.
+                except Exception as e:
+                    # Record the error for the consumer and terminate the producer.
+                    producer_error.append(e)
                     shutdown_event.set()
 
         producer_thread = threading.Thread(target=producer, daemon=True)
         producer_thread.start()
 
         try:
-            while not shutdown_event.is_set():
+            while True:
                 try:
-                    yield data_queue.get(block=True)
-                except Exception:
-                    # If the producer already set the shutdown flag we exit.
+                    # A bounded wait, not `block=True`: if the producer dies after the
+                    # queue drained, an unbounded get would block this iterator (and the
+                    # training loop with it) forever.
+                    yield data_queue.get(block=True, timeout=0.5)
+                except queue.Empty:
                     if shutdown_event.is_set():
                         break
+            if producer_error:
+                raise RuntimeError(
+                    f"Replay buffer async prefetch producer failed: {producer_error[0]}"
+                ) from producer_error[0]
         finally:
             shutdown_event.set()
             # Drain the queue quickly to help the thread exit if it's blocked on `put`.
