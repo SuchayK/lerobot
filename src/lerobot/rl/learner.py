@@ -704,6 +704,15 @@ def handle_resume_logic(cfg: TrainRLServerPipelineConfig) -> TrainRLServerPipeli
 
     # Ensure resume flag is set in returned config
     checkpoint_cfg.resume = True
+
+    # The serialized train_config.json does not carry the runtime-resolved checkpoint paths,
+    # so reloading it discards whatever `cfg.validate()` resolved (see #3584). Point the
+    # policy at the checkpoint being resumed: policy weights are restored through
+    # `make_policy` from `policy.pretrained_path` (algorithm state deliberately excludes
+    # them), so leaving it unset resumes with a freshly initialized policy.
+    checkpoint_cfg.checkpoint_path = Path(checkpoint_dir)
+    if checkpoint_cfg.policy is not None:
+        checkpoint_cfg.policy.pretrained_path = Path(checkpoint_dir) / PRETRAINED_MODEL_DIR
     return checkpoint_cfg
 
 
